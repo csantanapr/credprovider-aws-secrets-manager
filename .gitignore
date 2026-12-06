@@ -37,3 +37,6 @@ Thumbs.db
 
 # Local worktrees
 /.worktrees/
+
+# Local maintainer settings; copy .env.example
+/.env
