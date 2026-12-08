@@ -1,0 +1,111 @@
+# Copyright 2026 The Agent Substrate Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Fork-only. Pushing a vX.Y.Z[-PRERELEASE] tag publishes the image to
+# ghcr.io/csantanapr/credprovider-aws-secrets-manager/asm-credential-provider
+# for linux/amd64 and linux/arm64, then creates a DRAFT release with generated
+# notes (.github/release.yml) and the digest-pinned manifest attached. The
+# owner edits and publishes the draft.
+
+name: release
+on:
+  push:
+    # The filter cannot express the whole tag; check-version.sh rejects
+    # anything that is not vMAJOR.MINOR.PATCH[-PRERELEASE].
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+env:
+  VERSION: ${{ github.ref_name }}
+  KO_DOCKER_REPO: ghcr.io/${{ github.repository }}
+  RELEASE_IMAGE: ghcr.io/${{ github.repository }}/asm-credential-provider
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          persist-credentials: false
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          # This job writes packages, so it restores no cache that another
+          # workflow could have written.
+          cache: false
+      - name: Check version
+        run: .github/scripts/release/check-version.sh
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: .github/scripts/release/ghcr-login.sh
+      - name: Refuse to publish images for a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release/refuse-published-release.sh
+      # ko cross-compiles for the platforms in .ko.yaml (amd64 and arm64), so
+      # the job needs no QEMU.
+      - name: Publish images
+        run: make release-images
+
+  draft:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      # ko resolve also pushes the latest tag.
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          # The committer list is read from local history back to the
+          # previous release tag.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+        run: .github/scripts/release/ghcr-login.sh
+      # Built before the draft exists, so a failure leaves no draft.
+      - name: Render manifest
+        run: .github/scripts/release/write-manifest.sh bin/release
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: hack/release/draft-release.sh "${VERSION}"
+      - name: Attach manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: .github/scripts/release/attach-assets.sh bin/release

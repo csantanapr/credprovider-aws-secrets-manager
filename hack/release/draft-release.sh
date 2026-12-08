@@ -42,7 +42,9 @@ SEMVER_PRE='^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$'
 # Where the upstream release workflow publishes the image (KO_DOCKER_REPO in
 # .github/workflows/release.yaml, plus the image name ko derives with
 # --base-import-paths).
-RELEASE_IMAGE='ghcr.io/agent-substrate-plugins/credprovider-aws-secrets-manager/asm-credential-provider'
+DEFAULT_RELEASE_IMAGE='ghcr.io/agent-substrate-plugins/credprovider-aws-secrets-manager/asm-credential-provider'
+# A fork's release workflow sets RELEASE_IMAGE to the image it publishes.
+RELEASE_IMAGE="${RELEASE_IMAGE:-${DEFAULT_RELEASE_IMAGE}}"
 # The release manifest the workflow attaches to the draft.
 RELEASE_MANIFEST='asm-credential-provider.yaml'
 # Keep in step with the Install prerequisites in README.md.
@@ -170,7 +172,7 @@ fi
 # Only the upstream release workflow publishes the image and attaches the
 # manifest (see .github/workflows/release.yaml), so only its notes say where
 # they are.
-if [[ "${REPO}" == "${UPSTREAM_REPO}" ]]; then
+if [[ "${REPO}" == "${UPSTREAM_REPO}" || "${RELEASE_IMAGE}" != "${DEFAULT_RELEASE_IMAGE}" ]]; then
   notes+=$'\n\n## Image\n\n'
   notes+="The image for this release is published as \`${RELEASE_IMAGE}:${tag}\`"
   notes+=" for \`linux/amd64\` and \`linux/arm64\`."
